@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لوحة تحكم GIS - مدارس مرسى مطروح</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --bg-body: #000000;
+            --bg-panel: #121212;
+            --primary: #ef4444;
+            --text-main: #f8fafc;
+            --text-muted: #a3a3a3;
+            --border: #3a3a3a;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', sans-serif; }
+        body { height: 100vh; background-color: var(--bg-body); color: var(--text-main); display: flex; flex-direction: column; overflow: hidden; }
+
+        .header { background-color: var(--bg-panel); padding: 15px 25px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 1.3rem; display: flex; align-items: center; gap: 10px; }
+        .header h1 i { color: var(--primary); }
+        .header-badge { background: rgba(239, 68, 68, 0.2); padding: 5px 15px; border-radius: 20px; font-size: 0.9rem; color: #f87171; border: 1px solid #ef4444; }
+
+        .dashboard-grid { display: grid; grid-template-columns: 1fr 420px; gap: 15px; padding: 15px; height: calc(100vh - 65px); }
+
+        .map-wrapper { background-color: var(--bg-panel); border-radius: 12px; border: 1px solid var(--border); position: relative; overflow: hidden; }
+        #map { width: 100%; height: 100%; z-index: 1; }
+        .leaflet-layer { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+
+        .legend { position: absolute; bottom: 20px; right: 20px; background: rgba(30, 41, 59, 0.9); padding: 15px; border-radius: 8px; border: 1px solid var(--border); z-index: 1000; backdrop-filter: blur(5px); }
+        .legend h4 { font-size: 0.9rem; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+        .legend-item { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; margin-bottom: 5px; }
+        .legend-color { width: 15px; height: 15px; border-radius: 3px; }
+        .legend-item.filter { cursor: pointer; padding: 4px 8px; border-radius: 6px; border: 1px solid transparent; transition: all .15s; user-select: none; }
+        .legend-item.filter:hover { background: rgba(255,255,255,0.08); }
+        .legend-item.filter.active { background: rgba(239,68,68,0.2); border-color: #ef4444; font-weight: 600; }
+        .legend-item.filter.dim { opacity: 0.45; }
+        .legend-hint { font-size: 0.7rem; color: var(--text-muted); margin-top: 6px; }
+
+        .map-btn { position: absolute; top: 15px; left: 15px; z-index: 1000; background: rgba(30,41,59,0.95); color: var(--text-main); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+        .map-btn:hover { background: var(--primary); }
+
+        .sidebar { display: flex; flex-direction: column; gap: 15px; overflow-y: auto; }
+        .sidebar::-webkit-scrollbar { width: 6px; }
+        .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+
+        .widget { background-color: var(--bg-panel); border-radius: 12px; border: 1px solid var(--border); padding: 15px; }
+        .widget-title { font-size: 0.95rem; margin-bottom: 15px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+
+        .search-box { position: relative; }
+        .search-box input { width: 100%; background: #050505; color: var(--text-main); border: 1px solid var(--border); border-radius: 10px; padding: 11px 40px 11px 38px; font-size: 0.95rem; outline: none; }
+        .search-box input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(239,68,68,0.25); }
+        .search-box .s-icon { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+        .search-box .s-clear { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); cursor: pointer; display: none; background: none; border: none; font-size: 1rem; }
+        .search-box .s-clear:hover { color: #ffffff; }
+        .search-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .search-tags button { background: rgba(239,68,68,0.12); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); border-radius: 14px; padding: 3px 10px; font-size: 0.75rem; cursor: pointer; }
+        .search-tags button:hover { background: var(--primary); color: #fff; }
+        .search-count { font-size: 0.78rem; color: var(--text-muted); margin-top: 8px; }
+        .no-results td { text-align: center; color: var(--text-muted); cursor: default; padding: 20px; }
+        .cards-row { display: flex; gap: 10px; }
+        .card { flex: 1; background: linear-gradient(135deg, rgba(239,68,68,0.1), rgba(239,68,68,0.05)); border: 1px solid rgba(239,68,68,0.2); border-radius: 8px; padding: 15px; text-align: center; }
+        .card h3 { font-size: 1.8rem; color: var(--primary); margin-bottom: 5px; }
+        .card p { font-size: 0.8rem; color: var(--text-muted); }
+
+        .ratio-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; background: #2a2a2a; margin-bottom: 12px; }
+        .ratio-seg { display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; color: #fff; transition: width .4s ease; white-space: nowrap; overflow: hidden; }
+        .ratio-row { display: flex; gap: 10px; }
+        .ratio-item { flex: 1; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+        .ratio-item .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
+        .ratio-item h4 { font-size: 1.4rem; margin: 4px 0 2px; }
+        .ratio-item p { font-size: 0.78rem; color: var(--text-muted); }
+        .chart-container { position: relative; height: 200px; width: 100%; }
+
+        .table-container { overflow-x: auto; max-height: 250px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: right; }
+        th, td { padding: 10px; border-bottom: 1px solid var(--border); }
+        th { color: var(--text-muted); font-weight: 600; position: sticky; top: 0; background-color: var(--bg-panel); }
+        tr:hover { background-color: rgba(255,255,255,0.05); cursor: pointer; }
+
+        .leaflet-popup-content-wrapper { background: var(--bg-panel); color: white; border: 1px solid var(--border); border-radius: 8px; }
+        .leaflet-popup-tip { background: var(--bg-panel); }
+        .popup-title { color: var(--primary); font-weight: bold; margin-bottom: 5px; font-size: 1rem; }
+        .popup-img-wrap { position: relative; margin-top: 8px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #050505; min-height: 60px; }
+        .popup-img-wrap img { display: block; width: 100%; height: auto; }
+        .popup-img-wrap .pin { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #ef4444; border: 2px solid #fff; box-shadow: 0 0 6px rgba(0,0,0,.6); }
+        .popup-img-cap { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; }
+        .popup-links { display: flex; gap: 6px; margin-top: 8px; }
+        .popup-links a { flex: 1; text-align: center; font-size: 0.75rem; padding: 6px 4px; border-radius: 6px; background: rgba(239,68,68,0.2); border: 1px solid #ef4444; color: #fca5a5; text-decoration: none; }
+        .popup-links a:hover { background: #ef4444; color: #fff; }
+        .popup-detail { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 3px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1><i class="fa-solid fa-layer-group"></i> لوحة تحكم GIS - مدارس المحافظة</h1>
+        <div class="header-badge"><i class="fa-solid fa-location-dot"></i> <span id="govName">محافظة مرسى مطروح</span></div>
+    </div>
+
+    <div class="dashboard-grid">
+
+        <div class="map-wrapper">
+            <div id="map"></div>
+            <button class="map-btn" id="btnGov"><i class="fa-solid fa-expand"></i> عرض المحافظة كاملة</button>
+            <button class="map-btn" id="btnSchools" style="top:55px;"><i class="fa-solid fa-school"></i> التركيز على المدارس</button>
+            <div class="legend">
+                <h4>مفتاح الخريطة</h4>
+                <div class="legend-item"><div class="legend-color" style="background: transparent; border: 2px dashed #f8fafc;"></div> حدود المحافظة</div>
+                <div class="legend-item filter active" data-filter="all"><div class="legend-color" style="background: linear-gradient(135deg,#3b82f6 33%,#10b981 33% 66%,#f59e0b 66%); border-radius: 50%;"></div> كل المدارس <span class="cnt" id="cnt-all"></span></div>
+                <div class="legend-item filter" data-filter="primary"><div class="legend-color" style="background: #3b82f6; border-radius: 50%;"></div> مدارس ابتدائية <span class="cnt" id="cnt-primary"></span></div>
+                <div class="legend-item filter" data-filter="prep"><div class="legend-color" style="background: #10b981; border-radius: 50%;"></div> مدارس إعدادية <span class="cnt" id="cnt-prep"></span></div>
+                <div class="legend-item filter" data-filter="secondary"><div class="legend-color" style="background: #f59e0b; border-radius: 50%;"></div> مدارس ثانوية <span class="cnt" id="cnt-secondary"></span></div>
+                <div class="legend-hint">اضغط على أي مرحلة لتصفية الخريطة</div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+
+            <div class="widget">
+                <div class="widget-title"><i class="fa-solid fa-magnifying-glass"></i> بحث عن مدرسة</div>
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass s-icon"></i>
+                    <input type="text" id="searchInput" placeholder="اسم المدرسة أو: ابتدائي، إعدادي، ثانوي، حكومي، خاص" autocomplete="off">
+                    <button class="s-clear" id="searchClear" title="مسح البحث"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="search-tags">
+                    <button data-q="ابتدائي">ابتدائي</button>
+                    <button data-q="إعدادي">إعدادي</button>
+                    <button data-q="ثانوي">ثانوي</button>
+                    <button data-q="حكومي">حكومي</button>
+                    <button data-q="خاص">خاص</button>
+                </div>
+                <div class="search-count" id="searchCount"></div>
+            </div>
+
+            <div class="cards-row">
+                <div class="card">
+                    <h3 id="total-schools">0</h3>
+                    <p>المدارس المعروضة</p>
+                </div>
+                <div class="card">
+                    <h3 id="boundary-status" style="font-size: 1.2rem; margin-top:8px; color:#10b981;">محمّلة</h3>
+                    <p>حالة الحدود</p>
+                </div>
+            </div>
+
+            <div class="widget">
+                <div class="widget-title"><i class="fa-solid fa-scale-balanced"></i> نسبة المدارس الحكومية والخاصة</div>
+                <div class="ratio-bar">
+                    <div class="ratio-seg" id="seg-gov" style="background:#10b981; width:50%;"></div>
+                    <div class="ratio-seg" id="seg-priv" style="background:#8b5cf6; width:50%;"></div>
+                </div>
+                <div class="ratio-row">
+                    <div class="ratio-item"><span class="dot" style="background:#10b981"></span>حكومي<h4 id="pct-gov">0%</h4><p id="num-gov">0 مدرسة</p></div>
+                    <div class="ratio-item"><span class="dot" style="background:#8b5cf6"></span>خاص<h4 id="pct-priv">0%</h4><p id="num-priv">0 مدرسة</p></div>
+                </div>
+            </div>
+
+            <div class="widget">
+                <div class="widget-title"><i class="fa-solid fa-chart-bar"></i> إحصائيات المراحل الدراسية</div>
+                <div class="chart-container">
+                    <canvas id="schoolsChart"></canvas>
+                </div>
+            </div>
+
+            <div class="widget">
+                <div class="widget-title"><i class="fa-solid fa-table"></i> جدول المدارس</div>
+                <div class="table-container">
+                    <table id="dataTable">
+                        <thead>
+                            <tr>
+                                <th>اسم المدرسة</th>
+                                <th>المرحلة</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // ===================== الإعدادات (مرسى مطروح) =====================
+        // البيانات مدمجة داخل الملف نفسه، فمش محتاج ملفات تانية ولا سيرفر
+        const BOUNDARY_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[25.1417,31.6712],[25.1163,31.6562],[25.0841,31.6155],[25.0722,31.5783],[25.0763,31.5511],[24.9811,31.4999],[24.8598,31.4042],[24.862,31.348],[24.8809,31.3218],[24.8873,31.2631],[24.88,31.2267],[24.8768,31.1405],[24.9168,31.064],[24.9588,30.9401],[24.9831,30.8935],[24.9916,30.8451],[25.0159,30.7798],[24.9974,30.7346],[24.98,30.6465],[24.9458,30.5805],[24.9424,30.5174],[24.9216,30.4752],[24.8835,30.4387],[24.862,30.4014],[24.8395,30.3753],[24.7785,30.3216],[24.7574,30.2626],[24.7271,30.2208],[24.6955,30.1513],[24.757,30.0855],[24.7566,30.0732],[24.7878,29.9774],[24.8202,29.8984],[24.82,29.8522],[24.8131,29.7985],[24.9012,29.6154],[24.8814,29.596],[24.8611,29.5663],[24.8593,29.5294],[24.8721,29.4971],[24.8983,29.4561],[24.9934,29.2477],[24.9998,29.215],[25.0003,27.6483],[27.3593,27.6756],[27.8292,28.5786],[28.7598,28.7513],[29.6114,29.5089],[30.3362,29.8771],[29.6311,30.2626],[29.5966,30.7338],[29.6028,30.7393],[29.5816,30.758],[29.506,30.7475],[29.4968,30.763],[29.4912,30.7621],[29.4749,30.7757],[29.4668,30.7955],[29.46,30.792],[29.4506,30.8104],[29.4438,30.8117],[29.4327,30.8271],[29.4291,30.8258],[29.4135,30.8463],[29.407,30.8438],[29.4018,30.8481],[29.3752,30.8914],[29.2236,30.8405],[29.1416,30.8223],[29.0685,30.8204],[29.0439,30.8224],[29.0437,30.8274],[29.0377,30.8253],[29.0254,30.8313],[29.022,30.8274],[29.0274,30.8237],[29.002,30.8259],[28.9753,30.8342],[28.9726,30.8385],[28.9803,30.8361],[28.9747,30.8375],[28.9719,30.8418],[28.979,30.8398],[28.9739,30.8435],[28.9907,30.8343],[29.0205,30.8276],[29.0272,30.839],[29.0206,30.8321],[28.9876,30.8376],[28.9903,30.8443],[28.9872,30.84],[28.9769,30.8439],[28.984,30.8493],[28.9082,30.8743],[28.892,30.8926],[28.842,30.9175],[28.8336,30.9276],[28.8309,30.953],[28.7911,30.9566],[28.7647,30.9685],[28.7587,30.9777],[28.7627,30.9843],[28.7267,30.9864],[28.7097,31.0029],[28.6552,31.0044],[28.6099,31.0151],[28.6002,31.0203],[28.5936,31.0369],[28.5661,31.043],[28.557,31.0528],[28.5155,31.0513],[28.5082,31.0571],[28.4818,31.0604],[28.4712,31.0676],[28.4716,31.0749],[28.4583,31.0754],[28.4316,31.0884],[28.3806,31.0827],[28.3177,31.0675],[28.2774,31.0744],[28.2039,31.0728],[28.1567,31.0922],[28.046,31.0859],[28.0126,31.0878],[28.0105,31.0929],[27.977,31.0909],[27.9326,31.096],[27.9062,31.1069],[27.8956,31.1181],[27.889,31.1393],[27.8921,31.1416],[27.8893,31.1505],[27.8937,31.1542],[27.8894,31.16],[27.8921,31.1675],[27.8708,31.1897],[27.8666,31.2156],[27.872,31.2195],[27.8653,31.2263],[27.8692,31.238],[27.8623,31.245],[27.854,31.247],[27.8543,31.2393],[27.8447,31.2284],[27.8185,31.2148],[27.6757,31.1772],[27.6429,31.1798],[27.6357,31.1858],[27.6361,31.1961],[27.567,31.1933],[27.556,31.2005],[27.5542,31.2071],[27.4711,31.2098],[27.4378,31.2189],[27.3918,31.2538],[27.3678,31.3152],[27.347,31.3404],[27.3541,31.3573],[27.3521,31.3652],[27.3398,31.3729],[27.2593,31.3708],[27.2433,31.3664],[27.2421,31.3626],[27.2509,31.3651],[27.2536,31.3609],[27.2441,31.3627],[27.2381,31.3571],[27.229,31.3577],[27.2203,31.3653],[27.1806,31.3591],[27.1762,31.3675],[27.182,31.3715],[27.1904,31.3673],[27.1942,31.3713],[27.2133,31.3704],[27.2234,31.3659],[27.222,31.3707],[27.11,31.3765],[27.0772,31.3828],[27.066,31.3909],[27.0633,31.4071],[27.0109,31.4118],[27.0038,31.4198],[27.004,31.4275],[26.9905,31.433],[26.983,31.4424],[26.839,31.4417],[26.7867,31.4602],[26.7781,31.4722],[26.7556,31.4783],[26.7519,31.4836],[26.7077,31.4816],[26.6524,31.4901],[26.5911,31.4883],[26.5623,31.4962],[26.5574,31.5061],[26.5314,31.4976],[26.4959,31.4949],[26.4472,31.5113],[26.3891,31.5163],[26.3183,31.5296],[26.2644,31.5481],[26.1546,31.5719],[26.08,31.5957],[25.9064,31.6282],[25.8709,31.6257],[25.8119,31.6127],[25.6447,31.5586],[25.5011,31.5191],[25.4614,31.5176],[25.3929,31.5029],[25.2827,31.5066],[25.2018,31.5229],[25.167,31.5411],[25.1599,31.5598],[25.1799,31.5701],[25.1676,31.5857],[25.1677,31.595],[25.1595,31.6082],[25.1506,31.6159],[25.1548,31.6268],[25.1458,31.6365],[25.1473,31.6674],[25.1417,31.6712]]]},"properties":{"name":"مطروح"},"id":"ID_00000"}]};
+        const SCHOOLS_CSV = "ID,School name,Education type,Education stage,Longitude,Latitude\n1,مدرسه علم الروم الابتدائيه,حكومي,ابتدائي,27.330917,31.336814\n2,مدرسه اولاد ناجي,حكومي,ابتدائي,27.259892,31.336647\n3,مدرسه الشهيد الرويني الابتدائيه المشتركه,خاص,ابتدائي,27.222764,31.345533\n4,مدرسه العبور الابتدائيه,حكومي,ابتدائي,27.288897,31.318647\n5,مدرسه السلام الجديده,حكومي,ابتدائي,27.254211,31.341744\n6,مدرسه السواني الاعداديه,حكومي,اعدادي,27.261203,31.351681\n7,مدرسه ك ٧ الاعداديه بنين,حكومي,اعدادي,27.279131,31.324606\n8,مدرسه علي بن ابي طالب الاعداديه,حكومي,اعدادي,27.242708,31.344619\n9,مدرسه زاهر جلال الصغير,خاص,اعدادي,27.244103,31.351336\n10,مدرسه وادي مجيد الاعداديه بنين,حكومي,اعدادي,27.228186,31.354464\n11,مدرسه مطروح الثانويه الزخرفيه بنين,حكومي,ثانوي,27.288425,31.318103\n12,مدرسه الشهيد احمد عبد الكريم حجاج الثانويه العسكريه,حكومي,ثانوي,27.239625,31.350939\n13,مدرسه مطروح الثانويه الصناعيه بنات,حكومي,ثانوي,27.284947,31.323542\n14,مدرسة مطروح الثانوية الصناعية,حكومي,ثانوي,27.248186,31.341236\n15,مدرسة مطروح الثانوية الجديدة للبنات,حكومي,ثانوي,27.227131,31.349364\n";
+
+        // مركز مدينة مرسى مطروح (حيث توجد المدارس)
+        var mapCenter = [31.34, 27.26];
+        var zoomLevel = 12;
+
+        document.getElementById('govName').innerText = "محافظة مرسى مطروح";
+
+        // ===================== الخريطة =====================
+        var map = L.map('map', { zoomControl: false }).setView(mapCenter, zoomLevel);
+        L.control.zoom({ position: 'bottomleft' }).addTo(map);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        // لون كل مرحلة دراسية (نفس الألوان في المفتاح والخريطة والمخطط والجدول)
+        function stageKey(stage) {
+            var s = String(stage);
+            if (s.indexOf('ابتد') !== -1) return 'primary';                                  // ابتدائي
+            if (s.indexOf('اعداد') !== -1 || s.indexOf('إعداد') !== -1) return 'prep';       // إعدادي
+            if (s.indexOf('ثانو') !== -1) return 'secondary';                                // ثانوي
+            return 'other';
+        }
+        var STAGE_COLORS = { primary: '#3b82f6', prep: '#10b981', secondary: '#f59e0b', other: '#94a3b8' };
+        function stageColor(stage) { return STAGE_COLORS[stageKey(stage)]; }
+
+        function typeKey(t) {
+            var s = String(t);
+            if (s.indexOf('حكوم') !== -1) return 'gov';
+            if (s.indexOf('خاص') !== -1) return 'priv';
+            return 'other';
+        }
+
+        // تحديث نسبة الحكومي/الخاص حسب المدارس المعروضة حاليًا
+        function updateOwnership(list) {
+            var gov = 0, priv = 0;
+            list.forEach(function (s) { if (s.type === 'gov') gov++; else if (s.type === 'priv') priv++; });
+            var total = gov + priv;
+            var pg = total ? Math.round(gov / total * 100) : 0;
+            var pp = total ? 100 - pg : 0;
+            document.getElementById('pct-gov').innerText = pg + '%';
+            document.getElementById('pct-priv').innerText = pp + '%';
+            document.getElementById('num-gov').innerText = gov + ' مدرسة';
+            document.getElementById('num-priv').innerText = priv + ' مدرسة';
+            var sg = document.getElementById('seg-gov'), sp = document.getElementById('seg-priv');
+            sg.style.width = (total ? pg : 50) + '%';
+            sp.style.width = (total ? pp : 50) + '%';
+            sg.innerText = pg ? pg + '%' : '';
+            sp.innerText = pp ? pp + '%' : '';
+        }
+
+        // ===== التصفية التفاعلية =====
+        var allSchools = [];      // كل المدارس: {marker, tr, key}
+        var currentFilter = 'all';
+
+        // تطبيع النص العربي عشان البحث يتجاهل الهمزات والتاء المربوطة والتشكيل
+        function norm(str) {
+            return String(str || '').toLowerCase()
+                .replace(/[\u064B-\u0652\u0640]/g, '')
+                .replace(/[أإآ]/g, 'ا')
+                .replace(/ة/g, 'ه')
+                .replace(/ى/g, 'ي')
+                .trim();
+        }
+        var STOP_WORDS = ['مدرسه', 'مدارس', 'المدرسه', 'المدارس', 'ال'];
+        var searchQuery = '';
+
+        function matchesSearch(s) {
+            if (!searchQuery) return true;
+            var tokens = searchQuery.split(/\s+/).filter(function (t) { return t && STOP_WORDS.indexOf(t) === -1; });
+            return tokens.every(function (t) {
+                if (t.indexOf('ابتد') !== -1) return s.key === 'primary';
+                if (t.indexOf('اعداد') !== -1) return s.key === 'prep';
+                if (t.indexOf('ثانو') !== -1) return s.key === 'secondary';
+                if (t.indexOf('حكوم') !== -1) return s.type === 'gov';
+                if (t === 'خاص' || t === 'الخاص' || t === 'خاصه') return s.type === 'priv';
+                return s.hay.indexOf(t) !== -1;
+            });
+        }
+
+        function refresh(fit) {
+            var shown = 0, pts = [], visibleList = [];
+            allSchools.forEach(function (s) {
+                var visible = (currentFilter === 'all' || s.key === currentFilter) && matchesSearch(s);
+                s.visible = visible;
+                if (visible) {
+                    if (!schoolsLayer.hasLayer(s.marker)) schoolsLayer.addLayer(s.marker);
+                    s.tr.style.display = '';
+                    shown++;
+                    pts.push(s.marker.getLatLng());
+                    visibleList.push(s);
+                } else {
+                    schoolsLayer.removeLayer(s.marker);
+                    s.tr.style.display = 'none';
+                }
+            });
+            document.getElementById('total-schools').innerText = shown;
+            updateOwnership(visibleList);
+
+            var noRow = document.getElementById('noResultsRow');
+            if (noRow) noRow.style.display = (shown === 0 && allSchools.length) ? '' : 'none';
+
+            var cnt = document.getElementById('searchCount');
+            cnt.innerText = (searchQuery || currentFilter !== 'all') ? ('عدد النتائج: ' + shown + ' من ' + allSchools.length) : '';
+
+            document.querySelectorAll('.legend-item.filter').forEach(function (el) {
+                var on = el.dataset.filter === currentFilter;
+                el.classList.toggle('active', on);
+                el.classList.toggle('dim', currentFilter !== 'all' && !on);
+            });
+            map.closePopup();
+            if (fit && pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 15 });
+        }
+
+        function applyFilter(filter) {
+            currentFilter = filter;
+            refresh(true);
+        }
+
+        // ===== البحث =====
+        var searchInput = document.getElementById('searchInput');
+        var searchClear = document.getElementById('searchClear');
+        function doSearch() {
+            searchQuery = norm(searchInput.value);
+            searchClear.style.display = searchInput.value ? 'block' : 'none';
+            refresh(true);
+        }
+        searchInput.addEventListener('input', doSearch);
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                var res = allSchools.filter(function (s) { return s.visible; });
+                if (res.length === 1) {
+                    map.flyTo(res[0].marker.getLatLng(), 16);
+                    res[0].marker.openPopup();
+                }
+            }
+        });
+        searchClear.addEventListener('click', function () {
+            searchInput.value = '';
+            doSearch();
+            searchInput.focus();
+        });
+        document.querySelectorAll('.search-tags button').forEach(function (b) {
+            b.addEventListener('click', function () {
+                searchInput.value = b.dataset.q;
+                doSearch();
+            });
+        });
+
+        document.querySelectorAll('.legend-item.filter').forEach(function (el) {
+            el.addEventListener('click', function () {
+                var f = el.dataset.filter;
+                // الضغط مرة تانية على نفس المرحلة يرجّع كل المدارس
+                applyFilter(f === currentFilter ? 'all' : f);
+            });
+        });
+        // منع الخريطة من التحرك لما تضغط على المفتاح
+        L.DomEvent.disableClickPropagation(document.querySelector('.legend'));
+
+        var schoolsLayer = L.layerGroup().addTo(map);
+        var chartInstance = null;
+        var boundaryBounds = null;
+        var schoolsBounds = null;
+
+        // الحدود
+        Promise.resolve(BOUNDARY_DATA)
+            .then(data => {
+                var boundary = L.geoJSON(data, {
+                    style: { color: '#f8fafc', weight: 2, dashArray: '8 5', fillOpacity: 0.04 }
+                }).addTo(map);
+                boundaryBounds = boundary.getBounds();
+            }).catch(() => {
+                document.getElementById('boundary-status').innerText = "مفقودة";
+                document.getElementById('boundary-status').style.color = "#ef4444";
+            });
+
+        document.getElementById('btnGov').onclick = function () {
+            if (boundaryBounds) map.fitBounds(boundaryBounds);
+        };
+        document.getElementById('btnSchools').onclick = function () {
+            if (schoolsBounds) map.fitBounds(schoolsBounds, { padding: [40, 40] });
+        };
+
+        // دالة تجيب قيمة العمود حتى لو الاسم فيه مسافات أو اختلاف بسيط
+        function getVal(row, names) {
+            for (var key in row) {
+                var clean = key.replace(/^\uFEFF/, '').trim().toLowerCase();
+                if (names.indexOf(clean) !== -1) return row[key];
+            }
+            return undefined;
+        }
+
+        // المدارس
+        Promise.resolve(SCHOOLS_CSV)
+            .then(csvText => {
+                var workbook = XLSX.read(csvText.replace(/^\uFEFF/, ''), { type: 'string' });
+                var rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+
+                var count = 0;
+                var stageCounts = {};
+                var points = [];
+                var tableBody = document.querySelector('#dataTable tbody');
+                tableBody.innerHTML = '';
+
+                rows.forEach(row => {
+                    var lat = getVal(row, ['latitude', 'lat']);
+                    var lng = getVal(row, ['longitude', 'lng', 'lon']);
+
+                    var latitude = parseFloat(lat);
+                    var longitude = parseFloat(lng);
+                    if (isNaN(latitude) || isNaN(longitude)) return;
+
+                    var schoolName = getVal(row, ['school name', 'schoolname']) || "مدرسة بدون اسم";
+                    var stage = getVal(row, ['education stage', 'education- stage', 'education-stage']) || "غير محدد";
+                    var eduType = getVal(row, ['education type']) || "غير محدد";
+                    var photoUrl = getVal(row, ['image', 'photo', 'image url', 'photo url', 'image_url', 'صورة', 'الصورة']);
+
+                    stageCounts[stage] = (stageCounts[stage] || 0) + 1;
+
+                    // صورة المدرسة: لو فيه عمود صورة في الـ CSV نستخدمه، وإلا نعرض صورة القمر الصناعي للموقع
+                    var imgHtml = '';
+                    if (photoUrl) {
+                        imgHtml = `<div class="popup-img-wrap"><img src="${photoUrl}" alt="${schoolName}" onerror="this.parentNode.style.display='none'"></div>
+                                   <div class="popup-img-cap">صورة المدرسة</div>`;
+                    } else {
+                        var dLng = 0.00125, dLat = 0.00075;
+                        var bbox = [longitude - dLng, latitude - dLat, longitude + dLng, latitude + dLat].join(',');
+                        var satUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=' + bbox +
+                                     '&bboxSR=4326&imageSR=4326&size=400,240&format=jpg&f=image';
+                        imgHtml = `<div class="popup-img-wrap"><img src="${satUrl}" alt="صورة جوية" loading="lazy" onerror="this.parentNode.style.display='none'"><div class="pin"></div></div>
+                                   <div class="popup-img-cap">صورة جوية (قمر صناعي) لموقع المدرسة</div>`;
+                    }
+
+                    var popupContent = `
+                        <div style="direction: rtl; text-align: right;">
+                            <div class="popup-title">${schoolName}</div>
+                            <div class="popup-detail"><b>المرحلة:</b> ${stage}</div>
+                            <div class="popup-detail"><b>نوع التعليم:</b> ${eduType}</div>
+                            <div class="popup-detail"><b>خط الطول (Longitude):</b> <span dir="ltr">${lng}</span></div>
+                            <div class="popup-detail"><b>خط العرض (Latitude):</b> <span dir="ltr">${lat}</span></div>
+                            ${imgHtml}
+                            <div class="popup-links">
+                                <a href="https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}" target="_blank" rel="noopener">🗺️ جوجل ماب</a>
+                                <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${latitude},${longitude}" target="_blank" rel="noopener">🏫 ستريت فيو</a>
+                            </div>
+                        </div>
+                    `;
+
+                    var color = stageColor(stage);
+                    var marker = L.circleMarker([latitude, longitude], {
+                        radius: 9, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 0.95
+                    }).addTo(schoolsLayer);
+                    marker.bindPopup(popupContent, { maxWidth: 320, minWidth: 280 });
+                    points.push([latitude, longitude]);
+
+                    var tr = document.createElement('tr');
+                    tr.innerHTML = `<td>${schoolName}</td><td><span style="color:${color}">${stage}</span></td>`;
+                    tr.onclick = function () {
+                        map.flyTo([latitude, longitude], 16);
+                        marker.openPopup();
+                    };
+                    tableBody.appendChild(tr);
+                    allSchools.push({ marker: marker, tr: tr, key: stageKey(stage), type: typeKey(eduType), hay: norm(schoolName + ' ' + stage + ' ' + eduType), visible: true });
+
+                    count++;
+                });
+
+                var nr = document.createElement('tr');
+                nr.id = 'noResultsRow'; nr.className = 'no-results'; nr.style.display = 'none';
+                nr.innerHTML = '<td colspan="2">لا توجد مدارس مطابقة للبحث</td>';
+                tableBody.appendChild(nr);
+
+                document.getElementById('total-schools').innerText = count;
+                updateOwnership(allSchools);
+                var keyCounts = { all: count, primary: 0, prep: 0, secondary: 0 };
+                allSchools.forEach(function (s) { if (keyCounts[s.key] !== undefined) keyCounts[s.key]++; });
+                Object.keys(keyCounts).forEach(function (k) {
+                    var el = document.getElementById('cnt-' + k);
+                    if (el) el.innerText = '(' + keyCounts[k] + ')';
+                });
+
+                if (points.length) {
+                    schoolsBounds = L.latLngBounds(points);
+                    map.fitBounds(schoolsBounds, { padding: [40, 40] });
+                }
+
+                renderChart(stageCounts);
+            })
+            .catch(err => alert("خطأ في قراءة الملف، حصلت مشكلة في قراءة بيانات المدارس"));
+
+        function renderChart(stageCounts) {
+            var ctx = document.getElementById('schoolsChart').getContext('2d');
+            var labels = Object.keys(stageCounts);
+            var dataValues = Object.values(stageCounts);
+
+            if (labels.length === 0) {
+                labels = ['لا توجد بيانات'];
+                dataValues = [0];
+            }
+
+            var bgColors = labels.map(stageColor);
+
+            if (chartInstance) chartInstance.destroy();
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'عدد المدارس',
+                        data: dataValues,
+                        backgroundColor: bgColors,
+                        borderRadius: 6,
+                        barThickness: 30
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { color: '#a3a3a3', stepSize: 1 }, grid: { color: '#2a2a2a' } },
+                        x: { ticks: { color: '#f8fafc', font: { family: 'Cairo' } }, grid: { display: false } }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
